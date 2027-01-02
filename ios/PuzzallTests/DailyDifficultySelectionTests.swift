@@ -50,4 +50,40 @@ final class DailyDifficultySelectionTests: XCTestCase {
         XCTAssertEqual(today.chosen, .hard)
         XCTAssertEqual(archive.chosen, .medium, "Archive has its own picker state")
     }
+
+    func testTodayOrbitCentersOnlyUnusedViewportSpace() {
+        XCTAssertEqual(CenteredLastSectionLayout.leadingSlack(available: 700, natural: 500), 100)
+        XCTAssertEqual(CenteredLastSectionLayout.leadingSlack(available: 700, natural: 640), 30)
+        XCTAssertEqual(CenteredLastSectionLayout.leadingSlack(available: 700, natural: 700), 0)
+        XCTAssertEqual(CenteredLastSectionLayout.leadingSlack(available: 700, natural: 950), 0)
+        XCTAssertEqual(CenteredLastSectionLayout.leadingSlack(available: 440, natural: 500), 0)
+        XCTAssertEqual(CenteredLastSectionLayout.leadingSlack(available: 0, natural: 500), 0)
+    }
+
+    func testTodayMissionUsesIssuedOrderAndNeverDuplicatesContinue() {
+        let order: [PuzzleKind] = [.sudoku, .futoshiki, .knightsTour, .sumCages, .loneNumbers]
+        let all = Set(order)
+        XCTAssertEqual(DailyOrbitMission.next(in: order, solved: [], saved: [], available: all,
+                                              inContinueBar: nil),
+                       .init(kind: .sudoku, resumes: false))
+        XCTAssertEqual(DailyOrbitMission.next(in: order, solved: [.sudoku, .futoshiki, .knightsTour],
+                                              saved: [], available: all, inContinueBar: nil),
+                       .init(kind: .sumCages, resumes: false))
+        XCTAssertEqual(DailyOrbitMission.next(in: order, solved: [.sudoku], saved: [.sumCages],
+                                              available: all, inContinueBar: nil),
+                       .init(kind: .sumCages, resumes: true))
+        XCTAssertEqual(DailyOrbitMission.next(in: order, solved: [.sudoku], saved: [.sumCages],
+                                              available: all, inContinueBar: .sumCages),
+                       .init(kind: .futoshiki, resumes: false))
+        XCTAssertNil(DailyOrbitMission.next(in: order, solved: all, saved: [.sudoku],
+                                            available: all, inContinueBar: nil))
+        XCTAssertNil(DailyOrbitMission.next(in: order, solved: [], saved: [.sudoku],
+                                            available: [.sudoku], inContinueBar: .sudoku))
+        XCTAssertNil(DailyOrbitMission.next(in: order, solved: [], saved: [.sudoku],
+                                            available: [.maze], inContinueBar: nil),
+                     "An inaccessible board or unissued puzzle is never suggested")
+        XCTAssertEqual(DailyOrbitMission.next(in: order, solved: [], saved: [.sudoku],
+                                              available: [.loneNumbers], inContinueBar: nil),
+                       .init(kind: .loneNumbers, resumes: false))
+    }
 }

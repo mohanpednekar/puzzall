@@ -119,7 +119,7 @@ test('Today difficulty reuses one native accessory slot and one ladder-owned sel
   assert.match(root, /cue: nativeCue\)/);
   assert.match(root, /case \.difficulty: DailyDifficultyAccessory\(day: today, selection: todayDifficulty\)/);
   assert.match(root, /\.environment\(\\\.usesNativeDailyPicker, showsNativeDifficulty\)/);
-  assert.match(today, /DailyLadder\(day: today, reportsLaunchOrbit: true, sharedSelection: difficultySelection\)/);
+  assert.match(today, /DailyLadder\(day: today, reportsLaunchOrbit: true, showsTodayMission: true, sharedSelection: difficultySelection\)/);
   assert.match(ladder, /let showsPagePicker = sharedSelection == nil \|\| !usesNativeDailyPicker/);
   assert.match(ladder, /@Environment\(\\\.tabViewBottomAccessoryPlacement\)/);
   assert.match(ladder, /compact: placement == \.inline/);

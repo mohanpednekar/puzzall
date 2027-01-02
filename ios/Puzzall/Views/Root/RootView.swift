@@ -1006,6 +1006,7 @@ struct TabScreen<Bar: View, Content: View>: View {
     @Environment(\.shoulderHUD) private var shoulderHUD
     @Environment(\.adaptiveNavigation) private var navigation
     @Environment(\.nativeResumeAccessoryClearance) private var nativeResumeAccessoryClearance
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let title: String?
     // A main route with persistent native navigation chrome, but still
     // using the full root layout on wide windows (Profile).
@@ -1013,10 +1014,12 @@ struct TabScreen<Bar: View, Content: View>: View {
     private let bar: Bar?
     private let reservesNativeResumeAccessory: Bool
     private let width: TabPageWidth
+    private let centersLastSection: Bool
     private let content: Content
 
-    init(title: String? = nil, rootNavigationTitle: String? = nil, bar: Bar?, reservesNativeResumeAccessory: Bool = false, width: TabPageWidth = .automatic, @ViewBuilder content: () -> Content) {
+    init(title: String? = nil, rootNavigationTitle: String? = nil, bar: Bar?, reservesNativeResumeAccessory: Bool = false, width: TabPageWidth = .automatic, centersLastSection: Bool = false, @ViewBuilder content: () -> Content) {
         self.width = width
+        self.centersLastSection = centersLastSection
         self.title = title
         self.rootNavigationTitle = rootNavigationTitle
         self.bar = bar
@@ -1035,19 +1038,38 @@ struct TabScreen<Bar: View, Content: View>: View {
         }
     }
 
-    var body: some View {
+    private var bottomPadding: CGFloat { bar == nil ? 12 : 8 }
+
+    private func page(viewport: CGFloat? = nil) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            let arrangement = viewport.map {
+                AnyLayout(CenteredLastSectionLayout(availableHeight: max(0, $0 - bottomPadding), spacing: 16))
+            } ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            arrangement {
                 content
             }
             .padding(.horizontal, 20)
             // The native bar owns its safe area on every supported OS.
-            .padding(.bottom, bar == nil ? 12 : 8)
+            .padding(.bottom, bottomPadding)
             .frame(maxWidth: maxContentWidth)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    var body: some View {
+        Group {
+            if centersLastSection && !navigation.isSide && !typeSize.isAccessibilitySize {
+                // This geometry sits inside all the existing safe-area insets.
+                // It measures the actual viewport, not the outer screen or bar.
+                GeometryReader { viewport in
+                    page(viewport: viewport.size.height)
+                }
+            } else {
+                page()
+            }
+        }
         .background { StarfieldBackground() }
         .safeAreaInset(edge: .top, spacing: 0) {
             if title == nil && rootNavigationTitle == nil && !shoulderHUD {
@@ -1091,6 +1113,42 @@ struct TabScreen<Bar: View, Content: View>: View {
 extension TabScreen where Bar == Never {
     init(title: String? = nil, rootNavigationTitle: String? = nil, reservesNativeResumeAccessory: Bool = false, width: TabPageWidth = .automatic, @ViewBuilder content: () -> Content) {
         self.init(title: title, rootNavigationTitle: rootNavigationTitle, bar: nil, reservesNativeResumeAccessory: reservesNativeResumeAccessory, width: width, content: content)
+    }
+}
+
+/// Top sections stay anchored while the final section uses available vertical
+/// slack. As genuine content expands, both top and bottom slack disappear,
+/// leaving the natural, scrollable stack. No fixed offsets or forced clipping.
+struct CenteredLastSectionLayout: Layout {
+    let availableHeight: CGFloat
+    let spacing: CGFloat
+
+    static func leadingSlack(available: CGFloat, natural: CGFloat) -> CGFloat {
+        max(0, available - natural) / 2
+    }
+
+    private func measurements(_ width: CGFloat?, _ subviews: Subviews) -> (sizes: [CGSize], natural: CGFloat, width: CGFloat) {
+        let proposedWidth = width.flatMap { $0.isFinite ? $0 : nil }
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposedWidth, height: nil)) }
+        return (sizes, sizes.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, sizes.count - 1)),
+                proposedWidth ?? sizes.map(\.width).max() ?? 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let measured = measurements(proposal.width, subviews)
+        return CGSize(width: measured.width, height: max(measured.natural, availableHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let measured = measurements(bounds.width, subviews)
+        let slack = Self.leadingSlack(available: availableHeight, natural: measured.natural)
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            if index == subviews.count - 1 { y += slack }
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: measured.sizes[index].height))
+            y += measured.sizes[index].height + spacing
+        }
     }
 }
 
@@ -1593,6 +1651,7 @@ extension TabHeader where Trailing == EmptyView {
 struct PlanetDot: View {
     let kind: PuzzleKind
     var size: CGFloat = 30
+    var glow: Double = 1
 
     var body: some View {
         ZStack {
@@ -1601,7 +1660,7 @@ struct PlanetDot: View {
                     RadialGradient(colors: [kind.secondaryColor, kind.color, kind.color.opacity(0.6)],
                                    center: UnitPoint(x: 0.3, y: 0.25), startRadius: 1, endRadius: size * 0.75)
                 )
-                .shadow(color: kind.color.opacity(0.5), radius: size * 0.15)
+                .shadow(color: kind.color.opacity(0.5 * glow), radius: size * 0.15)
             Image(systemName: kind.symbol)
                 .font(.system(size: size * 0.42, weight: .bold))
                 .foregroundStyle(.white)
